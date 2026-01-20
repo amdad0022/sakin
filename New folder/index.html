@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#E2136E">
+    <title>Sakin Tvs Ledger Elite</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --brand-rose: #E2136E;
+            --brand-charcoal: #111827;
+            --brand-background: #F9FAFB;
+        }
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            overscroll-behavior-y: contain;
+            background-color: var(--brand-background);
+            color: var(--brand-charcoal);
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            position: fixed;
+            margin: 0;
+        }
+        #root {
+            width: 100%;
+            height: 100%;
+            max-width: 450px;
+            margin: 0 auto;
+            background: white;
+            position: relative;
+            box-shadow: 0 0 50px rgba(0,0,0,0.1);
+            display: flex;
+            flex-direction: column;
+        }
+        .custom-scrollbar::-webkit-scrollbar { display: none; }
+        .glass-light {
+            background: rgba(255, 255, 255, 0.94);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border-top: 1px solid rgba(0, 0, 0, 0.04);
+        }
+        .ruby-gradient { background-color: var(--brand-rose); }
+        .screen {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            background: var(--brand-background);
+            z-index: 10;
+            overflow: hidden;
+        }
+        .content-area { flex: 1; overflow-y: auto; padding-bottom: 120px; }
+        input:focus { outline: none; border-color: var(--brand-rose); }
+        .animate-in { animation: fadeIn 0.3s ease-out forwards; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        
+        /* Specialized UI Elements */
+        .premium-shadow { box-shadow: 0 10px 30px -10px rgba(226, 19, 110, 0.1); }
+        .mention-btn { @apply flex items-center gap-3 p-4 w-full hover:bg-slate-50 transition-colors text-left; }
+    </style>
+<script type="importmap">
+{
+  "imports": {
+    "jspdf": "https://esm.sh/jspdf@^4.0.0",
+    "react/": "https://esm.sh/react@^19.2.3/",
+    "react": "https://esm.sh/react@^19.2.3",
+    "react-dom/": "https://esm.sh/react-dom@^19.2.3/"
+  }
+}
+</script>
+<link rel="stylesheet" href="/index.css">
+</head>
+<body class="antialiased">
+    <div id="root"></div>
+
+    <script>
+        // --- DATA & CONSTANTS ---
+        const UserRole = { DSO: 'DSO', ADMIN: 'ADMIN', MASTER: 'MASTER' };
+        const TransactionType = { 
+            CASH_GIVEN: 'CASH_GIVEN', 
+            CASH_RECEIVED: 'CASH_RECEIVED', 
+            B2B_SEND: 'B2B_SEND', 
+            B2B_RECEIVE: 'B2B_RECEIVE', 
+            DUE_ADJUSTMENT: 'DUE_ADJUSTMENT' 
+        };
+
+        const MOCK_USERS = [
+            { id: 'u-m1', name: 'Distributor DM', mobile: '01877768341', password: '11', role: UserRole.MASTER, status: 'active' },
+            { id: 'u-a1', name: 'System Admin', mobile: '01757373764', password: '11', role: UserRole.ADMIN, status: 'active' },
+            { id: 'u-d1', name: 'Shafiqul Islam', mobile: '01738651030', password: '11', role: UserRole.DSO, status: 'active' },
+            { id: 'u-d2', name: 'Md. Mizanur Rahman', mobile: '01877768342', password: '11', role: UserRole.DSO, status: 'active' }
+        ];
+
+        const INITIAL_AGENTS = [
+            { id: 'a1', name: 'MOTLOB TELECOM', mobile: '01343508819', area: 'Purbadhala', currentDue: 5000, assignedDsoMobile: '01738651030' },
+            { id: 'a2', name: 'Ayesha Medical Hall', mobile: '01795197865', area: 'Netrokona', currentDue: 2500, assignedDsoMobile: '01738651030' },
+            { id: 'a3', name: 'Alam Veraities Store', mobile: '01820645325', area: 'Purbadhala', currentDue: 0, assignedDsoMobile: '01877768342' }
+        ];
+
+        // --- STATE MANAGEMENT ---
+        let state = {
+            user: JSON.parse(localStorage.getItem('nagad_user')) || null,
+            operatingAsDso: null,
+            users: JSON.parse(localStorage.getItem('nagad_all_users')) || MOCK_USERS,
+            agents: JSON.parse(localStorage.getItem('nagad_agents')) || INITIAL_AGENTS,
+            transactions: JSON.parse(localStorage.getItem('nagad_txs')) || [],
+            history: JSON.parse(localStorage.getItem('nagad_history')) || [],
+            chat: JSON.parse(localStorage.getItem('nagad_chat')) || [],
+            screen: 'login',
+            params: {},
+            search: ''
+        };
+
+        function save() {
+            localStorage.setItem('nagad_user', JSON.stringify(state.user));
+            localStorage.setItem('nagad_all_users', JSON.stringify(state.users));
+            localStorage.setItem('nagad_agents', JSON.stringify(state.agents));
+            localStorage.setItem('nagad_txs', JSON.stringify(state.transactions));
+            localStorage.setItem('nagad_history', JSON.stringify(state.history));
+            localStorage.setItem('nagad_chat', JSON.stringify(state.chat));
+        }
+
+        function navigate(screen, params = {}) {
+            state.screen = screen;
+            state.params = params;
+            state.search = '';
+            render();
+        }
+
+        // --- BUSINESS LOGIC ---
+        function login(mobile, pass) {
+            const u = state.users.find(x => x.mobile === mobile && x.password === pass);
+            if (u) {
+                if (u.status === 'suspended') return alert('Access Restricted');
+                state.user = u;
+                if (u.role === UserRole.DSO) state.operatingAsDso = u;
+                else state.operatingAsDso = state.users.find(x => x.role === UserRole.DSO && x.status === 'active');
+                save();
+                navigate('dashboard');
+            } else {
+                alert('Invalid Credentials');
+            }
+        }
+
+        function logout() {
+            state.user = null;
+            state.operatingAsDso = null;
+            save();
+            navigate('login');
+        }
+
+        function addTx(agentId, type, amount, note = "") {
+            const amt = parseFloat(amount);
+            const tx = {
+                id: Math.random().toString(36).substr(2, 9),
+                agentId, dsoId: state.operatingAsDso.id,
+                type, amount: amt, note,
+                timestamp: new Date().toISOString()
+            };
+            
+            const agent = state.agents.find(a => a.id === agentId);
+            if (agent && type === TransactionType.DUE_ADJUSTMENT) {
+                agent.currentDue += amt;
+            }
+
+            state.transactions.unshift(tx);
+            save();
+            navigate('dashboard');
+        }
+
+        function settleDay() {
+            const dso = state.operatingAsDso;
+            if(!dso) return;
+            const dsoTxs = state.transactions.filter(t => t.dsoId === dso.id);
+            const dsoAgents = state.agents.filter(a => a.assignedDsoMobile === dso.mobile);
+            const totalDue = dsoAgents.reduce((s, a) => s + a.currentDue, 0);
+
+            const snapshot = {
+                id: Math.random().toString(36).substr(2, 9),
+                date: new Date().toISOString(),
+                dsoId: dso.id,
+                dsoName: dso.name,
+                totalDue,
+                transactions: [...dsoTxs],
+                stats: {
+                    given: dsoTxs.filter(t => t.type === TransactionType.CASH_GIVEN).reduce((s,t) => s+t.amount, 0),
+                    recv: dsoTxs.filter(t => t.type === TransactionType.CASH_RECEIVED).reduce((s,t) => s+t.amount, 0)
+                }
+            };
+
+            state.history.unshift(snapshot);
+            state.transactions = state.transactions.filter(t => t.dsoId !== dso.id);
+            dsoAgents.forEach(a => a.currentDue = 0);
+            
+            save();
+            alert('Settlement Complete');
+            navigate('dashboard');
+        }
+
+        function downloadPDF(id) {
+            const s = state.history.find(x => x.id === id);
+            if (!s) return;
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            doc.setFontSize(22);
+            doc.setTextColor(226, 19, 110);
+            doc.text('Nagad Ledger Report', 105, 20, { align: 'center' });
+            doc.setFontSize(10);
+            doc.setTextColor(100);
+            doc.text(`Official Document - Generated ${new Date().toLocaleString()}`, 105, 28, { align: 'center' });
+            
+            doc.setFontSize(14);
+            doc.setTextColor(0);
+            doc.text(`Personnel: ${s.dsoName}`, 20, 45);
+            doc.text(`Settlement Total: BDT ${s.totalDue.toLocaleString()}`, 20, 55);
+            doc.save(`Ledger_${s.id}.pdf`);
+        }
+
+        // --- COMPONENTS ---
+
+        const Nav = (active) => `
+            <div class="absolute bottom-8 left-0 right-0 px-8 pointer-events-none z-[100]">
+                <nav class="glass-light rounded-[32px] h-[72px] flex items-center justify-around px-4 shadow-2xl pointer-events-auto">
+                    <button onclick="navigate('dashboard')" class="w-12 h-12 rounded-2xl flex items-center justify-center transition-all ${active==='dashboard'?'bg-rose-50 text-[#E2136E]':'text-slate-300'}">🏠</button>
+                    <button onclick="navigate('agents')" class="w-12 h-12 rounded-2xl flex items-center justify-center transition-all ${active==='agents'?'bg-rose-50 text-[#E2136E]':'text-slate-300'}">👥</button>
+                    ${state.user.role !== UserRole.MASTER ? `
+                        <div class="relative -top-8">
+                            <button onclick="if(confirm('Finalize today records?')) settleDay()" class="w-16 h-16 ruby-gradient text-white rounded-full flex items-center justify-center shadow-xl border-[6px] border-white active:scale-90">🧹</button>
+                        </div>
+                    ` : '<div class="w-12 h-12"></div>'}
+                    <button onclick="navigate('history')" class="w-12 h-12 rounded-2xl flex items-center justify-center transition-all ${active==='history'?'bg-rose-50 text-[#E2136E]':'text-slate-300'}">📁</button>
+                    <button onclick="navigate('profile')" class="w-12 h-12 rounded-2xl flex items-center justify-center transition-all ${active==='profile'?'bg-rose-50 text-[#E2136E]':'text-slate-300'}">👤</button>
+                </nav>
+            </div>
+        `;
+
+        const DSOPicker = () => {
+            if (state.user.role === UserRole.DSO) return '';
+            return `
+                <div class="bg-slate-900 text-white px-6 py-2.5 flex justify-between items-center text-[10px] font-bold shadow-lg sticky top-0 z-[110]">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-[#E2136E] animate-pulse"></span>
+                        <span class="uppercase tracking-widest leading-none">Session: ${state.operatingAsDso?.name || '---'}</span>
+                    </div>
+                    <select onchange="state.operatingAsDso = state.users.find(u=>u.id===this.value); navigate('dashboard')" class="bg-white/10 text-white border-none text-[8px] rounded px-2 outline-none">
+                        ${state.users.filter(u=>u.role===UserRole.DSO && u.status==='active').map(u=>`
+                            <option value="${u.id}" ${state.operatingAsDso?.id === u.id ? 'selected':''}>${u.name}</option>
+                        `).join('')}
+                    </select>
+                </div>
+            `;
+        }
+
+        const Screens = {
+            login: () => `
+                <div class="screen bg-white justify-center items-center px-10 animate-in">
+                    <div class="w-full max-w-[340px] text-center">
+                        <div class="w-16 h-16 ruby-gradient rounded-2xl flex items-center justify-center mx-auto mb-6 shadow-lg shadow-rose-100">
+                            <span class="text-white text-3xl font-bold">S</span>
+                        </div>
+                        <h1 class="text-2xl font-bold text-slate-900">Sakin <span class="text-[#E2136E]">Tvs</span></h1>
+                        <p class="text-slate-400 text-[10px] font-bold uppercase tracking-[0.3em] mt-1.5 mb-12">Nagad Distributor House</p>
+                        
+                        <div class="space-y-4">
+                            <input id="l-mob" type="tel" placeholder="Mobile ID" class="w-full bg-slate-50 border border-slate-100 rounded-2xl px-6 py-5 font-bold text-lg">
+                            <input id="l-pass" type="password" placeholder="Password" class="w-full bg-slate-50 border border-slate-100 rounded-2xl px-6 py-5 font-bold text-lg">
+                            <button onclick="login(document.getElementById('l-mob').value, document.getElementById('l-pass').value)" class="w-full ruby-gradient text-white font-bold py-6 rounded-[24px] shadow-xl shadow-rose-100 uppercase tracking-widest text-sm active:scale-95">Secure Access</button>
+                        </div>
+                    </div>
+                </div>
+            `,
+
+            dashboard: () => {
+                const u = state.user;
+                const dso = state.operatingAsDso;
+                const isMaster = u.role === UserRole.MASTER;
+                
+                const dsoAgents = state.agents.filter(a => a.assignedDsoMobile === dso?.mobile);
+                const totalDue = isMaster ? state.agents.reduce((s,a)=>s+a.currentDue,0) : dsoAgents.reduce((s, a) => s + a.currentDue, 0);
+                
+                const txs = isMaster ? state.transactions : state.transactions.filter(t => t.dsoId === dso?.id);
+                
+                const stats = {
+                    given: txs.filter(t => t.type === TransactionType.CASH_GIVEN).reduce((s,t) => s+t.amount, 0),
+                    recv: txs.filter(t => t.type === TransactionType.CASH_RECEIVED).reduce((s,t) => s+t.amount, 0),
+                    bsent: txs.filter(t => t.type === TransactionType.B2B_SEND).reduce((s,t) => s+t.amount, 0),
+                    brecv: txs.filter(t => t.type === TransactionType.B2B_RECEIVE).reduce((s,t) => s+t.amount, 0)
+                };
+
+                return `
+                    <div class="screen animate-in">
+                        ${DSOPicker()}
+                        <header class="px-6 pt-10 pb-6 bg-white border-b border-slate-50">
+                            <div class="flex justify-between items-center mb-6">
+                                <div>
+                                    <p class="text-[9px] font-black text-slate-400 uppercase tracking-widest">Nagad Enterprise Console</p>
+                                    <h1 class="text-2xl font-black text-slate-900">${isMaster ? u.name : dso?.name}</h1>
+                                </div>
+                                <button onclick="navigate('profile')" class="w-11 h-11 bg-slate-50 rounded-xl flex items-center justify-center">⚙️</button>
+                            </div>
+                            <div onclick="navigate('due_details')" class="ruby-gradient p-8 rounded-[32px] text-white shadow-2xl relative overflow-hidden active:scale-[0.99] transition-all">
+                                <p class="text-white/60 text-[9px] font-black uppercase tracking-[0.3em] mb-2">Aggregate Liability</p>
+                                <h2 class="text-4xl font-black tracking-tighter">৳${totalDue.toLocaleString()}</h2>
+                                <div class="absolute -bottom-6 -right-6 w-32 h-32 bg-white/10 rounded-full blur-3xl"></div>
+                            </div>
+                        </header>
+                        <div class="content-area px-6 pt-6 grid grid-cols-2 gap-4">
+                            ${MetricTile('Cash Given', stats.given, '📤', 'text-rose-600')}
+                            ${MetricTile('Cash Received', stats.recv, '📥', 'text-emerald-600')}
+                            ${MetricTile('B2B Sent', stats.bsent, '📱', 'text-blue-600')}
+                            ${MetricTile('B2B Received', stats.brecv, '📲', 'text-indigo-600')}
+                        </div>
+                        ${Nav('dashboard')}
+                    </div>
+                `;
+            },
+
+            agents: () => {
+                const dso = state.operatingAsDso;
+                const list = state.agents.filter(a => 
+                    (state.user.role === UserRole.MASTER || a.assignedDsoMobile === dso?.mobile) &&
+                    (a.name.toLowerCase().includes(state.search.toLowerCase()) || a.mobile.includes(state.search))
+                );
+
+                return `
+                    <div class="screen animate-in">
+                        ${DSOPicker()}
+                        <header class="p-6 bg-white border-b border-slate-100 shadow-sm shrink-0">
+                            <h1 class="text-xl font-black text-slate-900 tracking-tight mb-4">Personnel Registry</h1>
+                            <input type="text" placeholder="Search shop..." value="${state.search}" oninput="state.search=this.value; render()" class="w-full bg-slate-50 border border-slate-100 rounded-2xl px-6 py-4 font-bold text-lg">
+                        </header>
+                        <div class="content-area p-4 space-y-3">
+                            ${list.map(a => `
+                                <div onclick="navigate('ledger', { id: '${a.id}' })" class="bg-white p-5 rounded-[28px] border border-slate-100 shadow-sm flex justify-between items-center active:scale-95 transition-all">
+                                    <div>
+                                        <h3 class="font-black text-slate-800">${a.name}</h3>
+                                        <p class="text-[10px] text-slate-400 font-bold uppercase tracking-widest">${a.mobile}</p>
+                                    </div>
+                                    <div class="text-right">
+                                        <p class="text-sm font-black ${a.currentDue > 0 ? 'text-[#E2136E]' : 'text-emerald-500'}">৳${a.currentDue.toLocaleString()}</p>
+                                        <span class="text-[7px] font-black uppercase text-slate-300">Liability</span>
+                                    </div>
+                                </div>
+                            `).join('')}
+                            ${list.length === 0 ? '<div class="py-20 text-center opacity-20 uppercase font-black text-xs">No entries</div>':''}
+                        </div>
+                        ${Nav('agents')}
+                    </div>
+                `;
+            },
+
+            ledger: () => {
+                const agent = state.agents.find(x => x.id === state.params.id);
+                const txs = state.transactions.filter(t => t.agentId === agent.id);
+                return `
+                    <div class="screen animate-in">
+                        <header class="p-8 ruby-gradient text-white rounded-b-[40px] shadow-xl relative shrink-0">
+                            <button onclick="navigate('agents')" class="absolute left-6 top-10 w-10 h-10 bg-white/20 rounded-xl flex items-center justify-center">←</button>
+                            <div class="text-center mt-8">
+                                <h1 class="text-2xl font-black tracking-tight">${agent.name}</h1>
+                                <p class="text-[10px] opacity-60 font-black tracking-[0.3em] uppercase mt-2">${agent.mobile}</p>
+                            </div>
+                        </header>
+                        <div class="content-area p-6 space-y-4">
+                            ${state.user.role !== UserRole.MASTER ? `
+                                <button onclick="navigate('entry', { id: '${agent.id}' })" class="w-full py-5 bg-slate-900 text-white rounded-3xl font-black uppercase text-[10px] tracking-widest shadow-xl active:scale-95">Log Activity</button>
+                            ` : ''}
+                            <div class="space-y-3 mt-6">
+                                ${txs.map(t => `
+                                    <div class="bg-white p-5 rounded-3xl border border-slate-50 shadow-sm flex justify-between items-center">
+                                        <div>
+                                            <p class="text-[9px] font-black text-slate-400 uppercase">${new Date(t.timestamp).toLocaleDateString()}</p>
+                                            <p class="text-xs font-black text-slate-800">${t.type.replace('_',' ')}</p>
+                                        </div>
+                                        <p class="font-black text-lg ${t.type.includes('RECV')?'text-emerald-600':'text-rose-600'}">৳${t.amount.toLocaleString()}</p>
+                                    </div>
+                                `).join('')}
+                                ${txs.length === 0 ? '<div class="py-20 text-center opacity-10 font-black uppercase text-xs">Archive empty</div>':''}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            },
+
+            entry: () => {
+                const agent = state.agents.find(x => x.id === state.params.id);
+                return `
+                    <div class="screen animate-in ruby-gradient">
+                        <header class="p-6 text-white flex justify-between items-center shrink-0">
+                             <button onclick="navigate('ledger', { id: '${agent.id}' })" class="w-10 h-10 bg-white/20 rounded-xl flex items-center justify-center border border-white/30">←</button>
+                             <p class="text-[10px] font-black uppercase tracking-widest">Entry Terminal</p>
+                             <div class="w-10 h-10"></div>
+                        </header>
+                        <div class="flex-1 flex flex-col items-center justify-center px-10 gap-8">
+                             <h2 class="text-white font-black text-xl text-center">${agent.name}</h2>
+                             <div class="bg-white w-full rounded-[48px] p-10 shadow-2xl text-center">
+                                 <input id="e-amt" type="number" placeholder="৳0" class="text-5xl font-black text-center w-full text-slate-900 border-none outline-none">
+                             </div>
+                             <select id="e-type" class="w-full bg-white/20 border border-white/30 rounded-3xl p-5 text-white font-black uppercase text-xs outline-none">
+                                 <option value="${TransactionType.DUE_ADJUSTMENT}" class="text-black" selected>Manual Due Adjust</option>
+                                 <option value="${TransactionType.CASH_GIVEN}" class="text-black">Cash Given</option>
+                                 <option value="${TransactionType.CASH_RECEIVED}" class="text-black">Cash Received</option>
+                                 <option value="${TransactionType.B2B_SEND}" class="text-black">B2B Send</option>
+                                 <option value="${TransactionType.B2B_RECEIVE}" class="text-black">B2B Receive</option>
+                             </select>
+                             <button onclick="addTx('${agent.id}', document.getElementById('e-type').value, document.getElementById('e-amt').value)" class="w-full bg-white text-[#E2136E] font-black py-7 rounded-[40px] shadow-2xl uppercase tracking-[0.3em] text-sm active:scale-95 transition-all">Complete Log</button>
+                        </div>
+                    </div>
+                `;
+            },
+
+            history: () => {
+                const logs = state.user.role === UserRole.MASTER ? state.history : state.history.filter(h => h.dsoId === state.operatingAsDso?.id);
+                return `
+                    <div class="screen animate-in">
+                        ${DSOPicker()}
+                        <header class="p-8 bg-white border-b border-slate-100 shadow-sm shrink-0">
+                             <h1 class="text-2xl font-black text-slate-900">Archives</h1>
+                             <p class="text-[9px] text-slate-400 font-bold uppercase tracking-[0.3em] mt-1">Settlement Stream</p>
+                        </header>
+                        <div class="content-area p-6 space-y-4">
+                            ${logs.map(h => `
+                                <div onclick="downloadPDF('${h.id}')" class="bg-white p-7 rounded-[40px] border border-slate-100 shadow-sm flex justify-between items-center active:scale-95 cursor-pointer">
+                                    <div>
+                                        <p class="text-[9px] font-black text-slate-300 uppercase tracking-widest mb-1">${new Date(h.date).toLocaleDateString()}</p>
+                                        <p class="text-slate-900 font-black text-base">${h.dsoName}</p>
+                                    </div>
+                                    <div class="text-right">
+                                        <p class="text-slate-900 font-black text-lg">৳${h.totalDue.toLocaleString()}</p>
+                                        <p class="text-[8px] text-slate-300 font-black uppercase">Archived Due</p>
+                                    </div>
+                                </div>
+                            `).join('')}
+                            ${logs.length === 0 ? '<div class="py-40 text-center opacity-10 font-black uppercase text-xs">No records</div>':''}
+                        </div>
+                        ${Nav('history')}
+                    </div>
+                `;
+            },
+
+            profile: () => {
+                const u = state.user;
+                const isAdmin = u.role !== UserRole.DSO;
+                return `
+                    <div class="screen animate-in">
+                        <header class="p-8 bg-white border-b border-slate-100 flex items-center justify-between shrink-0">
+                             <h1 class="text-xl font-black text-slate-900">Elite Hub</h1>
+                             <button onclick="logout()" class="w-10 h-10 bg-rose-50 text-rose-500 rounded-xl flex items-center justify-center active:scale-90">🚪</button>
+                        </header>
+                        <div class="content-area p-8 space-y-8">
+                             <div class="bg-white p-10 rounded-[48px] border border-slate-100 flex flex-col items-center shadow-sm">
+                                 <div class="w-20 h-20 ruby-gradient text-white text-3xl font-black flex items-center justify-center rounded-[28px] mb-6 shadow-xl">${u.name.charAt(0)}</div>
+                                 <h3 class="text-xl font-black text-slate-800">${u.name}</h3>
+                                 <p class="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">${u.mobile}</p>
+                                 <span class="mt-6 bg-slate-900 text-white text-[8px] font-black px-4 py-1.5 rounded-full uppercase tracking-widest">${u.role} Access</span>
+                             </div>
+
+                             ${isAdmin ? `
+                                <div class="grid grid-cols-1 gap-4">
+                                    <button onclick="navigate('cleanup')" class="p-6 bg-white border border-slate-100 rounded-3xl flex items-center gap-4 text-left active:bg-slate-50 shadow-sm">
+                                        <span class="text-2xl">🧹</span>
+                                        <div>
+                                            <p class="font-black text-sm text-slate-800">System Cleanup</p>
+                                            <p class="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Purge demo data</p>
+                                        </div>
+                                    </button>
+                                    <button onclick="navigate('bulk_import')" class="p-6 bg-white border border-slate-100 rounded-3xl flex items-center gap-4 text-left active:bg-slate-50 shadow-sm">
+                                        <span class="text-2xl">📊</span>
+                                        <div>
+                                            <p class="font-black text-sm text-slate-800">Point Import</p>
+                                            <p class="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Bulk Registry Load</p>
+                                        </div>
+                                    </button>
+                                </div>
+                             `:''}
+
+                             <button onclick="navigate('chat')" class="w-full ruby-gradient p-8 rounded-[40px] shadow-2xl shadow-rose-200 text-left active:scale-[0.98] transition-all">
+                                 <p class="text-white text-[9px] font-black uppercase tracking-[0.4em] mb-2 opacity-60">Global Network</p>
+                                 <h3 class="text-white text-xl font-black">Coordination Center</h3>
+                                 <p class="text-white/70 text-xs mt-2 font-medium">Broadcast to all active staff</p>
+                             </button>
+
+                             <div class="bg-indigo-50 p-8 rounded-[40px] border border-indigo-100 text-indigo-700">
+                                 <p class="text-[10px] font-black uppercase tracking-widest mb-3 opacity-60">System Notice</p>
+                                 <p class="font-bold text-xs leading-relaxed">Standalone Elite Mode. All data is persisted in the local browser vault.</p>
+                             </div>
+                        </div>
+                        ${Nav('profile')}
+                    </div>
+                `;
+            },
+
+            chat: () => `
+                <div class="screen animate-in bg-slate-900 flex flex-col">
+                    <header class="p-6 bg-slate-900 border-b border-white/5 flex items-center gap-4 shrink-0">
+                        <button onclick="navigate('profile')" class="w-10 h-10 bg-white/5 border border-white/10 rounded-xl flex items-center justify-center text-white">←</button>
+                        <div>
+                            <h1 class="text-white font-black text-lg">Broadcast Hub</h1>
+                            <p class="text-white/40 text-[8px] font-black uppercase tracking-widest">Enterprise Coordination</p>
+                        </div>
+                    </header>
+                    <div id="chat-feed" class="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar">
+                        ${state.chat.map(m => `
+                            <div class="flex flex-col ${m.senderId === state.user.id ? 'items-end':'items-start'}">
+                                <div class="flex items-center gap-2 mb-1">
+                                    <span class="text-white font-black text-[9px] uppercase tracking-widest">${m.senderName}</span>
+                                    <span class="text-white/20 text-[8px] uppercase tracking-tighter">${m.senderRole}</span>
+                                </div>
+                                <div class="p-4 ${m.senderId === state.user.id ? 'ruby-gradient rounded-br-none':'bg-white/10 rounded-bl-none'} rounded-[24px] max-w-[85%] text-white text-sm font-medium shadow-xl">
+                                    ${m.text}
+                                    <p class="text-[7px] font-black opacity-30 mt-2 uppercase tracking-widest">${new Date(m.timestamp).toLocaleTimeString()}</p>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                    <div class="p-4 bg-slate-800/50 backdrop-blur-xl border-t border-white/5 flex gap-3 shrink-0">
+                        <input id="chat-input" type="text" placeholder="Type coordination message..." class="flex-1 bg-white/5 border border-white/10 rounded-[20px] px-6 py-4 text-white font-bold outline-none">
+                        <button onclick="sendChat()" class="w-14 h-14 ruby-gradient rounded-full flex items-center justify-center text-xl shadow-xl active:scale-90 transition-all">🚀</button>
+                    </div>
+                </div>
+            `,
+
+            cleanup: () => `
+                <div class="screen animate-in bg-white flex flex-col">
+                    <header class="p-8 bg-white border-b border-slate-100 flex items-center gap-6 shrink-0">
+                        <button onclick="navigate('profile')" class="w-10 h-10 bg-slate-50 rounded-xl flex items-center justify-center">←</button>
+                        <h1 class="text-xl font-black text-slate-900">Database Purge</h1>
+                    </header>
+                    <div class="content-area p-8 flex flex-col items-center justify-center text-center gap-8">
+                        <div class="w-32 h-32 bg-rose-50 text-rose-500 flex items-center justify-center rounded-full text-6xl shadow-inner">⚠️</div>
+                        <div>
+                            <h2 class="text-2xl font-black text-slate-900">System Reset Warning</h2>
+                            <p class="text-slate-400 text-xs font-bold uppercase tracking-widest mt-2 px-10">This action destroys all local agent and transaction records permanently.</p>
+                        </div>
+                        <div class="w-full space-y-4">
+                            <button onclick="if(confirm('WIPE ALL AGENT DATA?')) { state.agents=[]; save(); navigate('dashboard'); }" class="w-full bg-slate-900 text-white font-black py-6 rounded-[32px] uppercase text-xs tracking-widest active:bg-rose-600 transition-colors shadow-xl">Wipe Agent Registry</button>
+                            <button onclick="if(confirm('PURGE ALL TRANSACTIONS?')) { state.transactions=[]; state.history=[]; save(); navigate('dashboard'); }" class="w-full bg-rose-50 text-rose-500 font-black py-4 rounded-[28px] uppercase text-[10px] tracking-widest">Delete Activity Logs</button>
+                        </div>
+                    </div>
+                </div>
+            `,
+
+            bulk_import: () => `
+                <div class="screen animate-in bg-white">
+                    <header class="p-8 bg-white border-b border-slate-100 flex items-center gap-6 shrink-0">
+                        <button onclick="navigate('profile')" class="w-10 h-10 bg-slate-50 rounded-xl flex items-center justify-center">←</button>
+                        <h1 class="text-xl font-black text-slate-900">Mass Registry</h1>
+                    </header>
+                    <div class="content-area p-8 space-y-8">
+                        <div class="bg-indigo-50 p-8 rounded-[40px] border border-indigo-100">
+                             <p class="text-[9px] font-black text-indigo-600 uppercase tracking-widest mb-3">Sync Instruction</p>
+                             <p class="text-xs font-bold leading-relaxed text-indigo-900/60">Load CSV with headers: <span class="text-indigo-700">dso_number, agent_number, shop_name</span></p>
+                        </div>
+                        <div onclick="document.getElementById('csv-up').click()" class="border-4 border-dashed border-slate-100 rounded-[48px] p-16 flex flex-col items-center justify-center text-center active:bg-slate-50 cursor-pointer">
+                            <input id="csv-up" type="file" accept=".csv" class="hidden" onchange="parseCSV(this)">
+                            <span class="text-5xl mb-4">📂</span>
+                            <p class="text-slate-900 font-black text-lg">Import Officer List</p>
+                            <p class="text-slate-300 text-[8px] font-black uppercase mt-2 tracking-widest">Merge global distribution points</p>
+                        </div>
+                    </div>
+                </div>
+            `,
+
+            due_details: () => {
+                const list = state.agents.filter(a => a.currentDue !== 0);
+                return `
+                    <div class="screen animate-in">
+                        ${DSOPicker()}
+                        <header class="p-8 bg-white border-b border-slate-100 flex items-center gap-6 shrink-0">
+                             <button onclick="navigate('dashboard')" class="w-10 h-10 bg-slate-50 rounded-xl flex items-center justify-center">←</button>
+                             <h1 class="text-xl font-black text-slate-900">Outstanding Map</h1>
+                        </header>
+                        <div class="content-area p-6 space-y-4">
+                            ${list.map(a => `
+                                <div onclick="navigate('ledger', { id: '${a.id}' })" class="bg-white p-6 rounded-[32px] border border-slate-100 shadow-sm flex flex-col gap-4 active:scale-[0.99] transition-all">
+                                    <div class="flex justify-between items-start">
+                                        <div>
+                                            <h3 class="font-black text-slate-800">${a.name}</h3>
+                                            <p class="text-[9px] font-bold text-slate-400 uppercase tracking-widest mt-1">${a.mobile}</p>
+                                        </div>
+                                        <div class="text-right">
+                                            <p class="text-xl font-black tracking-tighter text-[#E2136E]">৳${a.currentDue.toLocaleString()}</p>
+                                        </div>
+                                    </div>
+                                    <div class="flex justify-between items-center pt-4 border-t border-slate-50">
+                                         <span class="text-[8px] font-black text-slate-300 uppercase tracking-widest">Assigned Official</span>
+                                         <span class="text-[8px] font-black text-slate-400 uppercase tracking-widest">${a.assignedDsoMobile}</span>
+                                    </div>
+                                </div>
+                            `).join('')}
+                            ${list.length === 0 ? '<div class="py-20 text-center opacity-10 font-black uppercase text-xs">Clear market</div>':''}
+                        </div>
+                        ${Nav('dashboard')}
+                    </div>
+                `;
+            }
+        };
+
+        function MetricTile(label, value, icon, color) {
+            return `
+                <div class="bg-white p-6 rounded-[32px] border border-slate-100 shadow-sm flex flex-col items-center text-center">
+                    <div class="w-12 h-12 bg-slate-50 rounded-2xl flex items-center justify-center text-2xl mb-4 border border-slate-100">${icon}</div>
+                    <p class="text-slate-400 text-[8px] font-black uppercase tracking-widest mb-1">${label}</p>
+                    <p class="${color} text-lg font-black tracking-tighter leading-none">৳${value.toLocaleString()}</p>
+                </div>
+            `;
+        }
+
+        function sendChat() {
+            const input = document.getElementById('chat-input');
+            const text = input.value.trim();
+            if (!text) return;
+            
+            const msg = {
+                id: Math.random().toString(36).substr(2, 9),
+                senderId: state.user.id,
+                senderName: state.user.name,
+                senderRole: state.user.role,
+                text,
+                timestamp: new Date().toISOString()
+            };
+            
+            state.chat.push(msg);
+            save();
+            input.value = '';
+            render();
+            const feed = document.getElementById('chat-feed');
+            if(feed) feed.scrollTop = feed.scrollHeight;
+        }
+
+        function parseCSV(input) {
+            const file = input.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const text = e.target.result;
+                const lines = text.split('\n').filter(l => l.trim() !== '');
+                if (lines.length < 2) return alert('Invalid File');
+                
+                const headers = lines[0].split(',').map(h=>h.trim().toLowerCase());
+                const dsoIdx = headers.indexOf('dso_number');
+                const agentIdx = headers.indexOf('agent_number');
+                const nameIdx = headers.indexOf('shop_name');
+                
+                if(dsoIdx === -1 || agentIdx === -1 || nameIdx === -1) return alert('Missing headers');
+                
+                let added = 0;
+                for(let i=1; i<lines.length; i++) {
+                    const cols = lines[i].split(',').map(c=>c.trim());
+                    if(cols.length < 3) continue;
+                    
+                    state.agents.push({
+                        id: Math.random().toString(36).substr(2,9),
+                        name: cols[nameIdx],
+                        mobile: cols[agentIdx],
+                        area: "Distribution Hub",
+                        currentDue: 0,
+                        assignedDsoMobile: cols[dsoIdx]
+                    });
+                    added++;
+                }
+                save();
+                alert(`Added ${added} points`);
+                navigate('dashboard');
+            };
+            reader.readAsText(file);
+        }
+
+        function render() {
+            const root = document.getElementById('root');
+            if (state.user) {
+                root.innerHTML = (Screens[state.screen] || Screens.dashboard)();
+                if(state.screen === 'chat') {
+                   const feed = document.getElementById('chat-feed');
+                   if(feed) feed.scrollTop = feed.scrollHeight;
+                }
+            } else {
+                root.innerHTML = Screens.login();
+            }
+        }
+
+        // --- INITIAL BOOT ---
+        render();
+
+    </script>
+<script type="module" src="/index.tsx"></script>
+</body>
+</html>
